@@ -15,7 +15,7 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq git curl xz-utils zip
+          sudo apt-get install -y -qq git curl xz-utils zip libtinfo6
           # Theos bundles its own ldid; install the distro one if available (optional)
           sudo apt-get install -y -qq ldid || true
 
@@ -25,6 +25,9 @@ jobs:
           rm -rf $HOME/theos/sdks
           git clone --depth 1 https://github.com/theos/sdks.git $HOME/theos/sdks
           ls $HOME/theos/sdks | head
+          mkdir -p $HOME/theos/toolchain
+          curl -sL https://github.com/L1ghtmann/llvm-project/releases/latest/download/iOSToolchain-x86_64.tar.xz | tar -xJ -C $HOME/theos/toolchain/
+          test -x $HOME/theos/toolchain/linux/iphone/bin/clang
           echo "THEOS=$HOME/theos" >> $GITHUB_ENV
 
       - name: Build (rootless)
