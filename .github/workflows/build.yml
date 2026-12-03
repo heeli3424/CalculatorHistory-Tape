@@ -1,4 +1,4 @@
-name: Build CalculatorHistory (Tape)
+name: Build CalculatorHistory (Tape) - macOS/Xcode
 
 on:
   push:
@@ -7,31 +7,27 @@ on:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: macos-14
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Install build dependencies
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq git curl xz-utils zip libtinfo6
-          # Theos bundles its own ldid; install the distro one if available (optional)
-          sudo apt-get install -y -qq ldid || true
-
-      - name: Setup Theos
+      - name: Setup Theos (uses Xcode clang -> correct arm64e PAC ABI)
         run: |
           git clone --recursive https://github.com/theos/theos.git $HOME/theos
-          rm -rf $HOME/theos/sdks
-          git clone --depth 1 https://github.com/theos/sdks.git $HOME/theos/sdks
-          ls $HOME/theos/sdks | head
-          mkdir -p $HOME/theos/toolchain
-          curl -sL https://github.com/L1ghtmann/llvm-project/releases/latest/download/iOSToolchain-x86_64.tar.xz | tar -xJ -C $HOME/theos/toolchain/
-          test -x $HOME/theos/toolchain/linux/iphone/bin/clang
           echo "THEOS=$HOME/theos" >> $GITHUB_ENV
 
-      - name: Build (rootless)
-        run: make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless
+      - name: Build (rootless, arm64 + arm64e)
+        run: |
+          make clean || true
+          make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless
+
+      - name: Verify arm64e ABI
+        run: |
+          d=$(find .theos -name "CalculatorHistory.dylib" | head -1)
+          echo "dylib: $d"
+          otool -hv "$d" | head -20
+          file "$d"
 
       - name: Collect artifacts
         run: |
@@ -39,7 +35,7 @@ jobs:
           deb=$(ls -t packages/*.deb | head -1)
           cp "$deb" output/
           tmp=$(mktemp -d)
-          dpkg-deb -x "$deb" "$tmp"
+          (cd "$tmp" && ar x "$(cd - >/dev/null && pwd)/$deb" && tar -xf data.tar.* 2>/dev/null || tar -xzf data.tar.* 2>/dev/null)
           find "$tmp" -name "*.dylib" -exec cp {} output/ \;
           ls -la output/
 
