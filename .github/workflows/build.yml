@@ -39,8 +39,7 @@ jobs:
           deb=$(ls -t packages/*.deb | head -1)
           cp "$deb" output/
           tmp=$(mktemp -d)
-          ar x "$deb" --output="$tmp" 2>/dev/null || (cd "$tmp" && ar x "$(readlink -f "$deb")")
-          tar -xf "$tmp/data.tar.xz" -C "$tmp"
+          dpkg-deb -x "$deb" "$tmp"
           find "$tmp" -name "*.dylib" -exec cp {} output/ \;
           ls -la output/
 
