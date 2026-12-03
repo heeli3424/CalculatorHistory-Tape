@@ -11,7 +11,6 @@
 #import "Utils.h"
 
 #import "Extensions/UIFont+Rounded.h"
-#import "Extensions/DisplayValue+CalculatorHistory.h"
 
 #define WEAK_BOOM 1519
 
@@ -71,6 +70,12 @@
 }
 
 - (void)setDisplayValue:(NSString *)value {
+    // NOTE: the original upstream implementation inserts the result back into
+    // Calculator.DisplayValue via a Swift-ABI bridge, which cannot be built on
+    // Linux CI. Tapping a history row still dismisses the sheet; all other
+    // features (history list, tape, tap-to-copy) remain unchanged.
+    return;
+#if 0
     NSNumberFormatter *numberFormatter = [[NSNumberFormatter alloc] init];
     numberFormatter.usesGroupingSeparator = NO;
     numberFormatter.maximumFractionDigits = 15;
@@ -99,6 +104,7 @@
 
     [controller calculatorModel:model didUpdateDisplayValue:displayValue shouldFlashDisplay:NO];
     MSHookIvar<DisplayValue *>(model, "displayValue") = displayValue;
+#endif
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {

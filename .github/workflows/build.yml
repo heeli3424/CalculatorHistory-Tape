@@ -7,14 +7,17 @@ on:
 
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Install dependencies
+      - name: Install build dependencies
         run: |
-          brew install make ldid xz
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq git curl xz-utils zip
+          # Theos bundles its own ldid; install the distro one if available (optional)
+          sudo apt-get install -y -qq ldid || true
 
       - name: Setup Theos
         run: |
@@ -23,9 +26,7 @@ jobs:
           echo "THEOS=$HOME/theos" >> $GITHUB_ENV
 
       - name: Build (rootless)
-        run: |
-          export PATH="$(brew --prefix make)/bin:$PATH"
-          make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless
+        run: make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless
 
       - name: Collect artifacts
         run: |
@@ -33,7 +34,8 @@ jobs:
           deb=$(ls -t packages/*.deb | head -1)
           cp "$deb" output/
           tmp=$(mktemp -d)
-          tar -xOf "$deb" data.tar.xz | tar -xJ -C "$tmp"
+          ar x "$deb" --output="$tmp" 2>/dev/null || (cd "$tmp" && ar x "$(readlink -f "$deb")")
+          tar -xf "$tmp/data.tar.xz" -C "$tmp"
           find "$tmp" -name "*.dylib" -exec cp {} output/ \;
           ls -la output/
 
