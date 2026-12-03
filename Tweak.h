@@ -128,7 +128,7 @@ extern NSString *CalculateKeyNumberFormatter;
 @property (nonatomic, strong) UINavigationBar *navigationBar;
 @property (nonatomic, strong) UINavigationItem *navigationItem;
 @property (nonatomic, strong) UIStackView *tapeStackView;
-@property (nonatomic, strong) NSArray<UILabel *> *tapeLabels;
+@property (nonatomic, strong) NSArray *tapeLabels;
 @end
 
 extern NSString * const CHHistoryDidChangeNotification;

@@ -10,6 +10,7 @@
 #import "CalculatorHistoryViewController.h"
 
 #import "Extensions/UIImage+CalculatorHistory.h"
+#import "Extensions/UIFont+Rounded.h"
 
 NSString *CalculateKeyNumberFormatter;
 
@@ -28,7 +29,7 @@ NSString * const CHHistoryDidChangeNotification = @"CHHistoryDidChangeNotificati
 %property (nonatomic, strong) UINavigationBar *navigationBar;
 %property (nonatomic, strong) UINavigationItem *navigationItem;
 %property (nonatomic, strong) UIStackView *tapeStackView;
-%property (nonatomic, strong) NSArray<UILabel *> *tapeLabels;
+%property (nonatomic, strong) NSArray *tapeLabels;
 
 - (void)didMoveToSuperview {
 	%orig;
@@ -115,7 +116,7 @@ NSString * const CHHistoryDidChangeNotification = @"CHHistoryDidChangeNotificati
 
 %new
 - (void)ch_updateTape {
-    NSArray<UILabel *> *labels = self.tapeLabels;
+    NSArray *labels = self.tapeLabels;
     if (!labels || labels.count != CH_TAPE_MAX_LINES) return;
 
     NSArray *records = [CalculatorHistoryRecordManager sharedManager].historyRecords;
