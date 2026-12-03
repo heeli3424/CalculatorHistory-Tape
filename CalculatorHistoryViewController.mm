@@ -208,7 +208,7 @@
         pasteboard.string = expression;
     }];
 
-    if (@available(iOS 15.0, *)) {
+    if ([copyExpressionAction respondsToSelector:@selector(setSubtitle:)]) {
         copyExpressionAction.subtitle = [NSString stringWithFormat:@"ATTR://%@", [record expression]];
     }
 
@@ -223,7 +223,7 @@
         pasteboard.string = result;
     }];
 
-    if (@available(iOS 15.0, *)) {
+    if ([copyResultAction respondsToSelector:@selector(setSubtitle:)]) {
         copyResultAction.subtitle = result;
     }
 

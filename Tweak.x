@@ -156,7 +156,7 @@ NSString * const CHHistoryDidChangeNotification = @"CHHistoryDidChangeNotificati
 
     nav.modalPresentationStyle = UIModalPresentationPageSheet;
 
-    if (@available(iOS 15.0, *)) {
+    if ([nav respondsToSelector:@selector(sheetPresentationController)]) {
         UISheetPresentationController *sheet = nav.sheetPresentationController;
 
         sheet.detents = @[
