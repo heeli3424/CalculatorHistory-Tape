@@ -1,0 +1,51 @@
+name: Build CalculatorHistory (Tape)
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          brew install make ldid xz
+
+      - name: Setup Theos
+        run: |
+          git clone --recursive https://github.com/theos/theos.git $HOME/theos
+          git clone --depth 1 https://github.com/theos/sdks.git $HOME/theos/sdks
+          echo "THEOS=$HOME/theos" >> $GITHUB_ENV
+
+      - name: Build (rootless)
+        run: |
+          export PATH="$(brew --prefix make)/bin:$PATH"
+          make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless
+
+      - name: Collect artifacts
+        run: |
+          mkdir -p output
+          deb=$(ls -t packages/*.deb | head -1)
+          cp "$deb" output/
+          tmp=$(mktemp -d)
+          tar -xOf "$deb" data.tar.xz | tar -xJ -C "$tmp"
+          find "$tmp" -name "*.dylib" -exec cp {} output/ \;
+          ls -la output/
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CalculatorHistory-tape-rootless
+          path: output/*
+          if-no-files-found: error
+
+      - name: Upload to release (only on tag)
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: output/*

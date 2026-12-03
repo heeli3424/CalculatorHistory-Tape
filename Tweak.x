@@ -1,0 +1,347 @@
+#import <dlfcn.h>
+
+#import "Tweak.h"
+
+#import "CalculatorHistoryRecord.h"
+#import "CalculatorHistoryRecordManager.h"
+#import "CalculatorHistoryExpressionFormatter.h"
+
+#import "Utils.h"
+#import "CalculatorHistoryViewController.h"
+
+#import "Extensions/UIImage+CalculatorHistory.h"
+
+NSString *CalculateKeyNumberFormatter;
+
+NSInteger specialBehavior;
+bool bypassDefault;
+
+// ==== Tape (main-screen history) configuration ====
+#define CH_TAPE_MAX_LINES   4       // how many history lines to show on the main display
+#define CH_TAPE_FONT_SIZE   30.0    // font size of tape lines
+#define CH_TAPE_TOP_INSET   54.0    // distance from top of display view (below the clock nav bar)
+#define CH_TAPE_SPACING     2.0     // vertical spacing between tape lines
+
+NSString * const CHHistoryDidChangeNotification = @"CHHistoryDidChangeNotification";
+
+%hook DisplayView
+%property (nonatomic, strong) UINavigationBar *navigationBar;
+%property (nonatomic, strong) UINavigationItem *navigationItem;
+%property (nonatomic, strong) UIStackView *tapeStackView;
+%property (nonatomic, strong) NSArray<UILabel *> *tapeLabels;
+
+- (void)didMoveToSuperview {
+	%orig;
+
+    specialBehavior = SpecialBehavior_none;
+    bypassDefault = false;
+    DisplayView *displayView = self;
+    
+    if (!displayView.navigationBar) {
+        displayView.navigationBar = [[UINavigationBar alloc] initWithFrame:CGRectMake(0, 0, [UIScreen mainScreen].bounds.size.width, 50)];
+        UINavigationBarAppearance *appearance = [UINavigationBarAppearance new];
+        [appearance configureWithTransparentBackground];
+        displayView.navigationBar.standardAppearance = appearance;
+
+        displayView.navigationItem = [[UINavigationItem alloc] init];
+        [displayView.navigationBar setItems:@[displayView.navigationItem]];
+
+        [self addSubview:displayView.navigationBar];
+    }
+
+    [self ch_setupTapeViewIfNeeded];
+    [self ch_updateTape];
+
+    UIImage *historyImage = [UIImage calc_systemImageWithName:@"clock.arrow.circlepath"];
+    UIBarButtonItem *historyButton = [[UIBarButtonItem alloc] initWithImage:historyImage style:UIBarButtonItemStylePlain target:self action:@selector(_historyButtonTapped)];
+    historyButton.tintColor = [UIColor systemOrangeColor];
+    [displayView.navigationItem setLeftBarButtonItem:historyButton animated:NO];
+}
+
+- (void)layoutSubviews {
+    %orig;
+
+    if (!self.tapeStackView) return;
+
+    CGFloat width = self.bounds.size.width;
+    CGFloat lineHeight = CH_TAPE_FONT_SIZE * 1.25;
+    CGFloat height = lineHeight * CH_TAPE_MAX_LINES + CH_TAPE_SPACING * (CH_TAPE_MAX_LINES - 1);
+    CGFloat horizontalInset = width * 0.04;
+
+    self.tapeStackView.frame = CGRectMake(horizontalInset, CH_TAPE_TOP_INSET, width - horizontalInset * 2, height);
+}
+
+- (void)dealloc {
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
+    %orig;
+}
+
+%new
+- (void)ch_setupTapeViewIfNeeded {
+    if (self.tapeStackView) return;
+
+    UIStackView *stackView = [[UIStackView alloc] initWithFrame:CGRectZero];
+    stackView.axis = UILayoutConstraintAxisVertical;
+    stackView.alignment = UIStackViewAlignmentFill;
+    stackView.distribution = UIStackViewDistributionFillEqually;
+    stackView.spacing = CH_TAPE_SPACING;
+    stackView.userInteractionEnabled = YES;
+
+    NSMutableArray<UILabel *> *labels = [[NSMutableArray alloc] init];
+    for (NSInteger i = 0; i < CH_TAPE_MAX_LINES; i++) {
+        UILabel *label = [[UILabel alloc] initWithFrame:CGRectZero];
+        label.textAlignment = NSTextAlignmentRight;
+        label.textColor = [UIColor systemOrangeColor];
+        label.font = [UIFont roundedFontOfSize:CH_TAPE_FONT_SIZE weight:UIFontWeightRegular];
+        label.adjustsFontSizeToFitWidth = YES;
+        label.minimumScaleFactor = 0.5;
+        label.numberOfLines = 1;
+        label.userInteractionEnabled = NO;
+        label.hidden = YES;
+        [stackView addArrangedSubview:label];
+        [labels addObject:label];
+    }
+
+    self.tapeLabels = labels;
+    self.tapeStackView = stackView;
+    [self addSubview:stackView];
+
+    UITapGestureRecognizer *tapGesture = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(_historyButtonTapped)];
+    [stackView addGestureRecognizer:tapGesture];
+
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(ch_updateTape) name:CHHistoryDidChangeNotification object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(ch_updateTape) name:UIApplicationDidBecomeActiveNotification object:nil];
+}
+
+%new
+- (void)ch_updateTape {
+    NSArray<UILabel *> *labels = self.tapeLabels;
+    if (!labels || labels.count != CH_TAPE_MAX_LINES) return;
+
+    NSArray *records = [CalculatorHistoryRecordManager sharedManager].historyRecords;
+    if (records.count == 0) {
+        for (UILabel *label in labels) {
+            label.text = @"";
+            label.hidden = YES;
+        }
+        return;
+    }
+
+    // records[0] is the newest entry; show the newest CH_TAPE_MAX_LINES entries
+    // ordered oldest on top -> newest at the bottom, like a paper tape.
+    NSInteger shownCount = MIN((NSInteger)CH_TAPE_MAX_LINES, (NSInteger)records.count);
+    NSInteger firstIndex = (NSInteger)records.count - shownCount;
+
+    for (NSInteger i = 0; i < (NSInteger)CH_TAPE_MAX_LINES; i++) {
+        UILabel *label = labels[i];
+        if (i < shownCount) {
+            CalculatorHistoryRecord *record = records[firstIndex + i];
+            label.text = record.expression;
+            label.hidden = NO;
+        } else {
+            label.text = @"";
+            label.hidden = YES;
+        }
+    }
+}
+
+%new
+- (void)_historyButtonTapped {
+    CalculatorHistoryViewController *vc = [[CalculatorHistoryViewController alloc] init];
+    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:vc];
+
+    nav.modalPresentationStyle = UIModalPresentationPageSheet;
+
+    if (@available(iOS 15.0, *)) {
+        UISheetPresentationController *sheet = nav.sheetPresentationController;
+
+        sheet.detents = @[
+            [UISheetPresentationControllerDetent mediumDetent],
+            [UISheetPresentationControllerDetent largeDetent]
+        ];
+
+        sheet.selectedDetentIdentifier = UISheetPresentationControllerDetentIdentifierMedium;
+        sheet.prefersGrabberVisible = YES;
+        sheet.prefersScrollingExpandsWhenScrolledToEdge = YES;
+        sheet.largestUndimmedDetentIdentifier = nil;
+    }
+
+    UIViewController *rootViewController = ((UIView *)self).window.rootViewController;
+    [rootViewController presentViewController:nav animated:YES completion:nil];
+}
+
+%end
+
+int (*orig_CalculatePerformExpression)(char* expr, int significantDigits, int flags, char* answer);
+int hooked_CalculatePerformExpression(char* expr, int significantDigits, int flags, char* answer) {
+    bypassDefault = false;
+	bool ret = orig_CalculatePerformExpression(expr, significantDigits, flags, answer);
+
+	NSString *expression = [NSString stringWithUTF8String:expr];
+	NSString *answerString = [NSString stringWithUTF8String:answer];
+
+    NSString *formatted = [[CalculatorHistoryExpressionFormatter sharedFormatter] parseExpression:expression];
+    if ([formatted length] == 0 || [answerString length] == 0 || [expression containsString:@".)"]) return ret;
+    
+    NSString *result = [NSString stringWithFormat:@"%@ = %@", formatted, answerString];
+    NSLog(@"original format: %@", result);
+
+    NSMutableString *mutableResult = [result mutableCopy];
+    NSString *regexPattern = @"\\d+\\.?\\d*"; // match numbers
+    NSRegularExpression *regex = [[NSRegularExpression alloc] initWithPattern:regexPattern options:0 error:nil];
+    NSArray* matches = [regex matchesInString:result options:0 range:NSMakeRange(0, result.length)];
+    for (NSTextCheckingResult *match in matches) {
+        NSString *strNumber = [result substringWithRange:match.range];
+        NSLog(@"match: %@", strNumber);
+
+        NSNumberFormatter *numberFormatter = [[NSNumberFormatter alloc] init];
+        numberFormatter.locale = [NSLocale localeWithLocaleIdentifier:@"en_US"];
+        numberFormatter.numberStyle = NSNumberFormatterDecimalStyle;
+
+        NSNumber *number = [numberFormatter numberFromString:strNumber];
+        if ([number doubleValue] > 100000) {
+            numberFormatter.numberStyle = NSNumberFormatterScientificStyle;
+            numberFormatter.maximumFractionDigits = 2;
+        }
+
+        if ([number doubleValue] < 1 && [number doubleValue] > 0) {
+            numberFormatter.numberStyle = NSNumberFormatterDecimalStyle;
+            numberFormatter.maximumFractionDigits = 10;
+        }
+
+        NSRange rangeOfOriginalNumber = [mutableResult rangeOfString:strNumber];
+        if (rangeOfOriginalNumber.location != NSNotFound) {
+            numberFormatter.locale = [NSLocale currentLocale];
+            NSLog(@"replacing %@ with %@", strNumber, [numberFormatter stringFromNumber:number]);
+            [mutableResult replaceCharactersInRange:rangeOfOriginalNumber withString:[numberFormatter stringFromNumber:number]];
+        }
+    }
+
+    result = [mutableResult copy];
+    NSLog(@"new format: %@", result);
+
+    if ([[result componentsSeparatedByString:@" = "].firstObject containsString:@"E"] && [[result componentsSeparatedByString:@" = "].firstObject containsString:@">>"]) {
+        NSRange range = rangeOfNthOccurrence(result, @">>", 1);
+
+        if (range.location != NSNotFound) {
+            NSString *first = [result substringToIndex:range.location];
+            if (first.length == 0) {
+                range = rangeOfNthOccurrence(result, @">>", 2);
+                first = [[result substringToIndex:range.location] stringByReplacingOccurrencesOfString:@">>" withString:@""];
+            }
+
+            NSString *second = [[[result substringFromIndex:range.location + range.length] componentsSeparatedByString:@" = "].firstObject stringByReplacingOccurrencesOfString:@">>" withString:@""];
+            NSString *third = [result componentsSeparatedByString:@" = "].lastObject;
+
+            if ([result containsString:@"√"]) {
+                result = [NSString stringWithFormat:@">>%@>>%@ = %@", first, second, third];
+            } else {
+                result = [NSString stringWithFormat:@"(%@)>>%@>> = %@", first, second, third];
+            }
+        }
+    }
+
+    CalculatorHistoryRecord *record = [[CalculatorHistoryRecord alloc] initWithExpression:result];
+    [[CalculatorHistoryRecordManager sharedManager] addRecord:record];
+
+    NSLog(@"logging: %@", result);
+	
+    return ret;
+}
+
+%hook CalculatorModel
+
+- (void)buttonPressed:(CalculatorButtonID)buttonID {
+    switch (buttonID) {
+        case CalculatorButton_percent:
+            specialBehavior = SpecialBehavior_percent;
+            break;
+
+        case CalculatorButton_reciprocal:
+            specialBehavior = SpecialBehavior_reciprocal;
+            break;
+
+        case CalculatorButton_squareRoot:
+        case CalculatorButton_cubeRoot:
+            specialBehavior = SpecialBehavior_radical;
+            break;
+
+        case CalculatorButton_root:
+            specialBehavior = SpecialBehavior_radical;
+            bypassDefault = true;
+            break;
+
+        case CalculatorButton_logarithmBase10:
+        case CalculatorButton_logarithm:
+            specialBehavior = SpecialBehavior_logarithm;
+            bypassDefault = true;
+            break;
+
+        case CalculatorButton_logarithmBase2:
+            specialBehavior = SpecialBehavior_logarithm;
+            break;
+
+        case CalculatorButton_timesPowerOfTen:
+            specialBehavior = SpecialBehavior_scientificNotation;
+            bypassDefault = true;
+            break;
+
+        default:
+            if (!bypassDefault) specialBehavior = SpecialBehavior_none;
+            break;
+    }
+
+    %orig;
+}
+
+%end
+
+%hook _UIContextMenuCellContentView
+
+- (void)setSubtitle:(NSString *)subtitle {
+    if (!subtitle || ![subtitle hasPrefix:CalcHistoryAttributedSubtitlePrefix]) {
+        %orig;
+        return;
+    }
+
+    NSString *rawSubtitle = [subtitle substringFromIndex:CalcHistoryAttributedSubtitlePrefix.length];
+
+    // Remove trailing " =" if present.
+    if ([rawSubtitle hasSuffix:@" ="]) {
+        rawSubtitle = [rawSubtitle substringToIndex:rawSubtitle.length - 2];
+    }
+
+    %orig(rawSubtitle);
+
+    UILabel *subtitleLabel = [self subtitleLabel];
+    if (!subtitleLabel) {
+        return;
+    }
+
+    UIFont *font = [subtitleLabel font] ?: [UIFont systemFontOfSize:12.0];
+    UIColor *color = [subtitleLabel textColor] ?: [UIColor secondaryLabelColor];
+
+    NSAttributedString *attributedSubtitle = [[CalculatorHistoryExpressionFormatter sharedFormatter] formatEquation:rawSubtitle
+                                                                                                               font:font
+                                                                                                              color:color
+                                                                                                     expressionOnly:YES];
+
+    if ([attributedSubtitle length] > 0) {
+        subtitleLabel.attributedText = attributedSubtitle;
+    }
+}
+
+%end
+
+%ctor {
+    int (*CalculatePerformExpression)(char *, int, int, char *);
+	void *handle = dlopen("/System/Library/PrivateFrameworks/Calculate.framework/Calculate", RTLD_LAZY);
+	CalculatePerformExpression = dlsym(handle, "CalculatePerformExpression");
+
+    CalculateKeyNumberFormatter = @"CalculateKeyNumberFormatter";
+
+    void (*MSHookFunction)(void *, void *, void **) = dlsym(RTLD_DEFAULT, "MSHookFunction");
+	MSHookFunction(CalculatePerformExpression, (void *)hooked_CalculatePerformExpression, (void **)&orig_CalculatePerformExpression);
+
+	%init(DisplayView = objc_getClass("Calculator.DisplayView"), CalculatorModel = objc_getClass("Calculator.CalculatorModel"));
+}

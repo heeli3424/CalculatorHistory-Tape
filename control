@@ -1,0 +1,9 @@
+Package: com.fiore.calculatorhistory
+Name: CalculatorHistory
+Version: 1.4-tape
+Architecture: iphoneos-arm
+Description: Calculator gains history!
+Maintainer: fiore
+Author: fiore
+Section: Tweaks
+Depends: mobilesubstrate
