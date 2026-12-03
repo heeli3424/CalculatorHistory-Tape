@@ -17,7 +17,7 @@ include $(THEOS)/makefiles/common.mk
 TWEAK_NAME = CalculatorHistory
 
 CalculatorHistory_FILES = Tweak.x $(shell find . \( -path "*/.theos/*" -prune \) -o \( -name "*.m" -o -name "*.mm" \) ! -name "DisplayValue+CalculatorHistory.mm" -print)
-CalculatorHistory_CFLAGS = -fobjc-arc
+CalculatorHistory_CFLAGS = -fobjc-arc -Wno-unguarded-availability-new
 CalculatorHistory_FRAMEWORKS = UIKit Foundation
 
 include $(THEOS_MAKE_PATH)/tweak.mk
