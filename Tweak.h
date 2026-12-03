@@ -129,6 +129,9 @@ extern NSString *CalculateKeyNumberFormatter;
 @property (nonatomic, strong) UINavigationItem *navigationItem;
 @property (nonatomic, strong) UIStackView *tapeStackView;
 @property (nonatomic, strong) NSArray *tapeLabels;
+- (void)ch_setupTapeViewIfNeeded;
+- (void)ch_updateTape;
+- (void)_historyButtonTapped;
 @end
 
 extern NSString * const CHHistoryDidChangeNotification;

@@ -50,8 +50,8 @@ NSString * const CHHistoryDidChangeNotification = @"CHHistoryDidChangeNotificati
         [self addSubview:displayView.navigationBar];
     }
 
-    [self ch_setupTapeViewIfNeeded];
-    [self ch_updateTape];
+    [displayView ch_setupTapeViewIfNeeded];
+    [displayView ch_updateTape];
 
     UIImage *historyImage = [UIImage calc_systemImageWithName:@"clock.arrow.circlepath"];
     UIBarButtonItem *historyButton = [[UIBarButtonItem alloc] initWithImage:historyImage style:UIBarButtonItemStylePlain target:self action:@selector(_historyButtonTapped)];
@@ -62,14 +62,15 @@ NSString * const CHHistoryDidChangeNotification = @"CHHistoryDidChangeNotificati
 - (void)layoutSubviews {
     %orig;
 
-    if (!self.tapeStackView) return;
+    DisplayView *view = (DisplayView *)self;
+    if (!view.tapeStackView) return;
 
-    CGFloat width = self.bounds.size.width;
+    CGFloat width = view.bounds.size.width;
     CGFloat lineHeight = CH_TAPE_FONT_SIZE * 1.25;
     CGFloat height = lineHeight * CH_TAPE_MAX_LINES + CH_TAPE_SPACING * (CH_TAPE_MAX_LINES - 1);
     CGFloat horizontalInset = width * 0.04;
 
-    self.tapeStackView.frame = CGRectMake(horizontalInset, CH_TAPE_TOP_INSET, width - horizontalInset * 2, height);
+    view.tapeStackView.frame = CGRectMake(horizontalInset, CH_TAPE_TOP_INSET, width - horizontalInset * 2, height);
 }
 
 - (void)dealloc {
@@ -79,7 +80,8 @@ NSString * const CHHistoryDidChangeNotification = @"CHHistoryDidChangeNotificati
 
 %new
 - (void)ch_setupTapeViewIfNeeded {
-    if (self.tapeStackView) return;
+    DisplayView *view = (DisplayView *)self;
+    if (view.tapeStackView) return;
 
     UIStackView *stackView = [[UIStackView alloc] initWithFrame:CGRectZero];
     stackView.axis = UILayoutConstraintAxisVertical;
@@ -103,9 +105,9 @@ NSString * const CHHistoryDidChangeNotification = @"CHHistoryDidChangeNotificati
         [labels addObject:label];
     }
 
-    self.tapeLabels = labels;
-    self.tapeStackView = stackView;
-    [self addSubview:stackView];
+    view.tapeLabels = labels;
+    view.tapeStackView = stackView;
+    [view addSubview:stackView];
 
     UITapGestureRecognizer *tapGesture = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(_historyButtonTapped)];
     [stackView addGestureRecognizer:tapGesture];
@@ -116,7 +118,8 @@ NSString * const CHHistoryDidChangeNotification = @"CHHistoryDidChangeNotificati
 
 %new
 - (void)ch_updateTape {
-    NSArray *labels = self.tapeLabels;
+    DisplayView *view = (DisplayView *)self;
+    NSArray *labels = view.tapeLabels;
     if (!labels || labels.count != CH_TAPE_MAX_LINES) return;
 
     NSArray *records = [CalculatorHistoryRecordManager sharedManager].historyRecords;
